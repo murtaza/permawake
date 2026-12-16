@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         active = Self.sleepCurrentlyDisabled()
         if active { holdIdleAssertion() }
 
+        installTouchIDRuleOnFirstLaunch()
+
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.checkBattery()
         }
@@ -109,6 +111,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard assertionID != 0 else { return }
         IOPMAssertionRelease(assertionID)
         assertionID = 0
+    }
+
+    private func installTouchIDRuleOnFirstLaunch() {
+        let key = "touchIDSetupAttempted"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: key), !Self.passwordlessPmsetAllowed() else { return }
+        defaults.set(true, forKey: key)
+
+        let user = NSUserName()
+        guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return }
+        let rule = "\(user) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
+        let shell = "T=$(/usr/bin/mktemp) && /bin/echo '\(rule)' > $T && /usr/sbin/visudo -cf $T && /usr/bin/install -m 0440 -o root -g wheel $T /etc/sudoers.d/permawake; R=$?; /bin/rm -f $T; exit $R"
+        let script = "do shell script \"\(shell)\" with prompt \"PermaWake needs your password once to set up Touch ID. After this, turning it on uses Touch ID.\" with administrator privileges"
+        var error: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&error)
     }
 
     private static func passwordlessPmsetAllowed() -> Bool {

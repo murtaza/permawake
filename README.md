@@ -22,15 +22,15 @@ open PermaWake.app
 
 Drag `PermaWake.app` into `/Applications` to keep it. To start it at login, add it under System Settings → General → Login Items.
 
-## Touch ID (optional)
+## Touch ID
 
-By default, turning PermaWake on asks for your admin password. To use Touch ID instead, run this once:
+The first time PermaWake starts, it asks for your admin password once to set up Touch ID. After that, turning it on asks for Touch ID (with your login password as a fallback). Turning it off and quitting need no prompt.
+
+The setup installs `/etc/sudoers.d/permawake`, which lets your user run only `pmset -a disablesleep 0` and `pmset -a disablesleep 1` without a password. If you cancel the first-launch prompt, PermaWake falls back to asking for your password each time it turns on. To set up Touch ID later, run:
 
 ```bash
 ./setup-touchid.sh
 ```
-
-It installs `/etc/sudoers.d/permawake`, which lets your user run only `pmset -a disablesleep 0` and `pmset -a disablesleep 1` without a password. PermaWake then asks for Touch ID (or your login password as a fallback) before turning on. Turning off and quitting need no prompt at all.
 
 Tradeoff: any process running as you can now flip that one sleep setting without a password. It can't run anything else as root. Remove it with `sudo rm /etc/sudoers.d/permawake`.
 
