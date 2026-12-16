@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if setSleepDisabled(true) { holdIdleAssertion(); active = true }
             return
         }
-        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "turn on PermaWake") { ok, _ in
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "keep your Mac awake with the lid closed") { ok, _ in
             DispatchQueue.main.async {
                 guard ok, self.setSleepDisabled(true) else { return }
                 self.holdIdleAssertion()
@@ -119,13 +119,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !defaults.bool(forKey: key), !Self.passwordlessPmsetAllowed() else { return }
         defaults.set(true, forKey: key)
 
+        guard Self.showAlert(
+            title: "Set up Touch ID for PermaWake?",
+            message: "PermaWake needs your Mac password once to set this up. After that, turning PermaWake on asks for Touch ID instead of your password.\n\nYou can set it up later by running setup-touchid.sh.",
+            buttons: ["Set Up Touch ID", "Not Now"]
+        ) == .alertFirstButtonReturn else { return }
+
         let user = NSUserName()
         guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return }
         let rule = "\(user) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
         let shell = "T=$(/usr/bin/mktemp) && /bin/echo '\(rule)' > $T && /usr/sbin/visudo -cf $T && /usr/bin/install -m 0440 -o root -g wheel $T /etc/sudoers.d/permawake; R=$?; /bin/rm -f $T; exit $R"
-        let script = "do shell script \"\(shell)\" with prompt \"PermaWake needs your password once to set up Touch ID. After this, turning it on uses Touch ID.\" with administrator privileges"
+        let script = "do shell script \"\(shell)\" with prompt \"Enter your password to set up Touch ID for PermaWake.\" with administrator privileges"
         var error: NSDictionary?
         NSAppleScript(source: script)?.executeAndReturnError(&error)
+
+        if Self.passwordlessPmsetAllowed() {
+            Self.showAlert(
+                title: "Touch ID is set up",
+                message: "To keep your Mac awake, click the ☕ cup in the menu bar and choose Keep Awake. PermaWake will ask for Touch ID.",
+                buttons: ["OK"]
+            )
+        } else if (error?[NSAppleScript.errorNumber] as? Int) != -128 {
+            Self.showAlert(
+                title: "Touch ID setup didn't finish",
+                message: "PermaWake will ask for your password when you turn it on. To try again, run setup-touchid.sh.",
+                buttons: ["OK"]
+            )
+        }
+    }
+
+    @discardableResult
+    private static func showAlert(title: String, message: String, buttons: [String]) -> NSApplication.ModalResponse {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        buttons.forEach { alert.addButton(withTitle: $0) }
+        return alert.runModal()
     }
 
     private static func passwordlessPmsetAllowed() -> Bool {
