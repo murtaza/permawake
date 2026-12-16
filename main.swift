@@ -1,6 +1,7 @@
 import AppKit
 import IOKit.ps
 import IOKit.pwr_mgt
+import LocalAuthentication
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -44,8 +45,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggle() {
         if active {
             if setSleepDisabled(false) { releaseIdleAssertion(); active = false }
-        } else {
+            return
+        }
+        guard Self.passwordlessPmsetAllowed() else {
             if setSleepDisabled(true) { holdIdleAssertion(); active = true }
+            return
+        }
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "turn on PermaWake") { ok, _ in
+            DispatchQueue.main.async {
+                guard ok, self.setSleepDisabled(true) else { return }
+                self.holdIdleAssertion()
+                self.active = true
+            }
         }
     }
 
@@ -74,7 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setSleepDisabled(_ disabled: Bool) -> Bool {
-        let script = "do shell script \"/usr/bin/pmset -a disablesleep \(disabled ? 1 : 0)\" with administrator privileges"
+        let value = disabled ? "1" : "0"
+        if Self.run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", value]) == 0 {
+            return true
+        }
+        let script = "do shell script \"/usr/bin/pmset -a disablesleep \(value)\" with administrator privileges"
         var error: NSDictionary?
         NSAppleScript(source: script)?.executeAndReturnError(&error)
         return error == nil
@@ -94,6 +109,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard assertionID != 0 else { return }
         IOPMAssertionRelease(assertionID)
         assertionID = 0
+    }
+
+    private static func passwordlessPmsetAllowed() -> Bool {
+        run("/usr/bin/sudo", ["-n", "-l", "/usr/bin/pmset", "-a", "disablesleep", "1"]) == 0
+    }
+
+    @discardableResult
+    private static func run(_ path: String, _ args: [String]) -> Int32 {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: path)
+        task.arguments = args
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch { return -1 }
+        task.waitUntilExit()
+        return task.terminationStatus
     }
 
     private static func sleepCurrentlyDisabled() -> Bool {

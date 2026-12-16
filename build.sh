@@ -6,7 +6,7 @@ APP="PermaWake.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 
-swiftc -O main.swift -o "$APP/Contents/MacOS/PermaWake" -framework AppKit -framework IOKit
+swiftc -O main.swift -o "$APP/Contents/MacOS/PermaWake" -framework AppKit -framework IOKit -framework LocalAuthentication
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
